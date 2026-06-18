@@ -25,6 +25,7 @@ Instructions for Claude Code. Read this at the start of every session.
 - Virtual environment is at `.venv` — always use `python3.14`
 - LanceDB data is at `./lancedb_data/` — never write directly to it, always go through the API
 - PyArrow only — pandas is not installed and should not be added
+- After adding a new feature or modifying existing behavior, update the corresponding test cases in `tests/`
 
 ## Project context
 
@@ -50,7 +51,7 @@ Shell aliases in `~/.zshrc`:
 
 Service logs are at `./logs/`: `api.log`, `api.error.log`, `watcher.log`, `watcher.error.log`
 
-**Important:** Do not manually launch `uvicorn` or `watcher.py` directly. The services are always managed via launchd. Before running anything, check if the services are already running with `kb-status`. If any code changes are made, restart with `kb-stop && kb-start`.
+**Important:** Do not manually launch `uvicorn` or `watcher.py` directly. The services are always managed via launchd. Before running anything, check if the services are already running with `kb-status`. If any code changes are made, restart with `kb-stop && kb-start`, then immediately run the test suite (`python3.14 -m pytest`) to validate nothing broke.
 
 ## Versioning
 
@@ -58,3 +59,5 @@ Service logs are at `./logs/`: `api.log`, `api.error.log`, `watcher.log`, `watch
 - `0.2.0` — agent layer complete
 - `0.3.0` — browser UI complete
 - `0.4.0` — Tailscale and persistent service
+
+Any time a change goes beyond what `SPEC.md` currently defines, increment the patch version by `0.0.1`. If `SPEC.md` doesn't already describe that change, update it to bring the change into scope as part of the same work.

@@ -8,6 +8,19 @@ Versioning: [Semantic Versioning](https://semver.org)
 
 ## [Unreleased]
 
+### Added
+- Test suite: `pytest.ini` + `tests/` — 123 tests across 9 files
+  - `tests/conftest.py`: session-scoped `client`/`auth`/`bad_auth` fixtures; sets `API_KEY`, `ANTHROPIC_API_KEY`, `LANCEDB_PATH` (temp dir via `tempfile.mkdtemp`) before `main.py` is imported, so tests never touch `./lancedb_data/`
+  - `test_auth.py`: API key validation, `X-API-Key` enforcement on every endpoint
+  - `test_facts.py`: `POST/GET/PATCH/DELETE /facts`, pending list, bulk approve, search, project rejection
+  - `test_projects.py`: `GET /projects` counts and schema, project summary get/create
+  - `test_analyses.py`: `POST/GET /analyses`, filtering, 404/422 handling
+  - `test_status_lifecycle.py`: full fact status lifecycle (active/pending/superseded/disputed/rejected)
+  - `test_data_integrity.py`: confirms rows are never deleted — status-field transitions only
+  - `test_agent.py`: `agents/agent.py` reconciliation and `_reconcile_and_write()` helper
+  - `test_audit_agent.py`: `agents/audit_agent.py` correction normalization, JSON extraction, quality gate, `AuditResult`
+  - `test_watcher.py`: `agents/watcher.py` file-type filtering, empty-file skip, audit pass/fail paths
+
 ### Planned
 - Browser UI: project overview and pending approvals (v0.4.0)
 - Tailscale remote access (v0.5.0)

@@ -193,6 +193,18 @@ knowledge-base/
 │   ├── api.error.log
 │   ├── watcher.log
 │   └── watcher.error.log
+├── tests/                         # pytest suite — see Testing section
+│   ├── conftest.py
+│   ├── test_auth.py
+│   ├── test_facts.py
+│   ├── test_projects.py
+│   ├── test_analyses.py
+│   ├── test_status_lifecycle.py
+│   ├── test_data_integrity.py
+│   ├── test_agent.py
+│   ├── test_audit_agent.py
+│   └── test_watcher.py
+├── pytest.ini
 ├── .env                           # Secrets — never committed
 ├── CLAUDE.md                      # Claude Code session instructions
 ├── SPEC.md                        # This file
@@ -296,6 +308,28 @@ Single-page app served by FastAPI. Requires API key on load via `POST /auth`.
 
 ---
 
+## Testing
+
+`pytest.ini` at project root configures `testpaths = tests`, `python_files = test_*.py`.
+
+`tests/conftest.py` sets `API_KEY`, `ANTHROPIC_API_KEY`, and `LANCEDB_PATH` (pointed at a temp directory via `tempfile.mkdtemp`) before `main.py` is imported, so the suite never touches `./lancedb_data/`. Exposes session-scoped `client` (FastAPI `TestClient`), `auth`, and `bad_auth` fixtures.
+
+| File | Covers |
+|---|---|
+| `tests/test_auth.py` | API key validation; `X-API-Key` enforcement on every endpoint |
+| `tests/test_facts.py` | `POST/GET/PATCH/DELETE /facts`, pending list, bulk approve, search, project rejection |
+| `tests/test_projects.py` | `GET /projects` counts and schema, project summary get/create |
+| `tests/test_analyses.py` | `POST/GET /analyses`, filtering, 404/422 handling |
+| `tests/test_status_lifecycle.py` | Full fact status lifecycle (active/pending/superseded/disputed/rejected) |
+| `tests/test_data_integrity.py` | Confirms rows are never deleted — status-field transitions only |
+| `tests/test_agent.py` | `agents/agent.py` reconciliation and `_reconcile_and_write()` helper |
+| `tests/test_audit_agent.py` | `agents/audit_agent.py` correction normalization, JSON extraction, quality gate, `AuditResult` |
+| `tests/test_watcher.py` | `agents/watcher.py` file-type filtering, empty-file skip, audit pass/fail paths |
+
+Run with `python3.14 -m pytest`. 123 tests as of 2026-06-18.
+
+---
+
 ## Security
 
 - All API endpoints require `X-API-Key` header
@@ -334,6 +368,7 @@ Tailscale creates a private WireGuard mesh between the Mac Mini and laptop. The 
 | Agent updated to receive AuditResult | ✅ Complete | 0.3.0 | process_audit_result(); process_transcript() kept for CLI |
 | Browser UI | ⬜ Not started | 0.4.0 | |
 | Tailscale setup | ⬜ Not started | 0.5.0 | |
+| Test suite (pytest) | ✅ Complete | Unreleased | 123 tests across 9 files; covers auth, facts, projects, analyses, status lifecycle, data integrity, agent, audit_agent, watcher |
 
 ---
 
