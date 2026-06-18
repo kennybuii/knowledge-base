@@ -7,3 +7,4 @@ transcripts/
 corrections.json
 .claude/
 .DS_Store
+.pytest_cache/

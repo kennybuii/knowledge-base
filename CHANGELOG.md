@@ -6,7 +6,7 @@ Versioning: [Semantic Versioning](https://semver.org)
 
 ---
 
-## [Unreleased]
+## [0.3.1] - 2026-06-18
 
 ### Added
 - Test suite: `pytest.ini` + `tests/` — 123 tests across 9 files

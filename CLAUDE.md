@@ -15,6 +15,10 @@ Instructions for Claude Code. Read this at the start of every session.
 - Update the implementation status table in `SPEC.md` (mark completed items ✅)
 - Append completed work to `CHANGELOG.md` under `[Unreleased]`
 - If a requirement changed during implementation, update `SPEC.md` to reflect the new truth
+- Once a bug fix, feature, or change is successfully deployed and validated against the test suite (`python3.14 -m pytest` passes), attempt to push the change to git
+  - Push to the `dev` branch only — never push to `main` unless explicitly instructed
+  - Before staging, review the diff for secrets, API keys, tokens, PII, or other sensitive data; flag any concern to the user instead of pushing
+  - Never add `.env`, `lancedb_data/`, `logs/`, `transcripts/`, `corrections.json`, or other data/credential paths to git — confirm they're covered by `.gitignore`
 
 ## Rules
 
