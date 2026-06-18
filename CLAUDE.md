@@ -1,0 +1,60 @@
+# CLAUDE.md
+
+Instructions for Claude Code. Read this at the start of every session.
+
+---
+
+## Always do first
+
+- Read `SPEC.md` before making any changes
+- Check the implementation status table to understand what is done and what is next
+- Read `CHANGELOG.md` to understand what has changed recently
+
+## Always do last
+
+- Update the implementation status table in `SPEC.md` (mark completed items ✅)
+- Append completed work to `CHANGELOG.md` under `[Unreleased]`
+- If a requirement changed during implementation, update `SPEC.md` to reflect the new truth
+
+## Rules
+
+- `SPEC.md` is the source of truth — if code and spec conflict, flag it before proceeding
+- Never modify existing API endpoints without updating `SPEC.md` first
+- Never delete data — use status fields (`superseded`, `rejected`) instead
+- All secrets via `.env` — never hardcode keys or paths
+- Virtual environment is at `.venv` — always use `python3.14`
+- LanceDB data is at `./lancedb_data/` — never write directly to it, always go through the API
+- PyArrow only — pandas is not installed and should not be added
+
+## Project context
+
+- Mac Mini M4, Apple Silicon (arm64)
+- Homebrew Python at `/opt/homebrew/bin/python3.14`
+- Uvicorn runs on port 8000
+- LanceDB is embedded — no server process, just files on disk
+- Embedding model: `all-MiniLM-L6-v2`, 384 dimensions, cached at `~/.cache/huggingface/`
+
+## Service management
+
+Two launchd agents in `~/Library/LaunchAgents/` keep the app running persistently:
+
+- `com.kb.api.plist` — runs the FastAPI server via uvicorn (`main:app` on port 8000)
+- `com.kb.watcher.plist` — runs `agents/watcher.py`, the background agent that monitors for new facts to process
+
+Both have `RunAtLoad` and `KeepAlive` (start on login, auto-restart on crash).
+
+Shell aliases in `~/.zshrc`:
+- `kb-start` — bootstrap both services
+- `kb-stop` — bootout both services
+- `kb-status` — show running status via `launchctl list | grep com.kb`
+
+Service logs are at `./logs/`: `api.log`, `api.error.log`, `watcher.log`, `watcher.error.log`
+
+**Important:** Do not manually launch `uvicorn` or `watcher.py` directly. The services are always managed via launchd. Before running anything, check if the services are already running with `kb-status`. If any code changes are made, restart with `kb-stop && kb-start`.
+
+## Versioning
+
+- `0.1.x` — bug fixes to the fact store
+- `0.2.0` — agent layer complete
+- `0.3.0` — browser UI complete
+- `0.4.0` — Tailscale and persistent service

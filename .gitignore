@@ -1,0 +1,9 @@
+.env
+__pycache__/
+.venv
+lancedb_data/
+logs/
+transcripts/
+corrections.json
+.claude/
+.DS_Store
