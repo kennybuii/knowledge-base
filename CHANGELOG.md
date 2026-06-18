@@ -6,7 +6,14 @@ Versioning: [Semantic Versioning](https://semver.org)
 
 ---
 
-## [Unreleased]
+## [0.3.3] -2026-06-18
+
+### Changed
+- `agents/watcher.py`, `agents/agent.py`: replaced raw `print()` calls with `logging.getLogger(__name__)` so all pipeline output goes through the same logging config.
+- `agents/watcher.py`: `logging.basicConfig` format changed from `"%(message)s"` to `"%(asctime)s [%(levelname)s] %(message)s"` — log lines in `logs/watcher.log` now carry a timestamp and level.
+- `agents/cli.py`: added the same `logging.basicConfig` call, since `agent.py`'s `_reconcile_and_write` is shared between the watcher and CLI entry points — without it, CLI runs would silently drop all `logger.info` output.
+
+## [0.3.2] - 2026-06-18
 
 ### Fixed
 - `agents/audit_agent.py` `_apply_corrections`: matched without word boundaries, so a correction term could corrupt substrings inside unrelated words (e.g. "iron" inside "ironman"). Now requires whole-word matches and applies longest terms first so multi-word corrections aren't shadowed by shorter ones.

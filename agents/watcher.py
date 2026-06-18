@@ -13,6 +13,8 @@ from watchdog.observers import Observer
 
 load_dotenv(find_dotenv())
 
+logger = logging.getLogger(__name__)
+
 _PROJECT_ROOT = Path(__file__).parent.parent
 WATCH_DIR = str(_PROJECT_ROOT / "transcripts")
 PROCESSED_DIR = str(_PROJECT_ROOT / "transcripts" / "processed")
@@ -35,40 +37,40 @@ class TranscriptHandler(FileSystemEventHandler):
         from agents.agent import process_audit_result
 
         source = os.path.basename(path)
-        print(f"[watcher] New file detected: {source}", flush=True)
+        logger.info(f"[watcher] New file detected: {source}")
 
         try:
             with open(path, encoding="utf-8") as f:
                 text = f.read().strip()
             if not text:
-                print(f"[watcher] Skipping empty file: {source}", flush=True)
+                logger.info(f"[watcher] Skipping empty file: {source}")
                 return
 
             audit_result = audit_process(text, source)
 
             if not audit_result.passed:
-                print(f"[watcher] Audit FAILED: {audit_result.reason}", flush=True)
+                logger.info(f"[watcher] Audit FAILED: {audit_result.reason}")
                 os.makedirs(REJECTED_DIR, exist_ok=True)
                 shutil.move(path, os.path.join(REJECTED_DIR, source))
-                print(f"[watcher] Moved {source} → transcripts/rejected/", flush=True)
+                logger.info(f"[watcher] Moved {source} → transcripts/rejected/")
                 return
 
             process_audit_result(audit_result)
 
         except Exception as e:
-            print(f"[watcher] Error processing {source}: {e}", flush=True)
+            logger.error(f"[watcher] Error processing {source}: {e}")
             return
 
         dest = os.path.join(PROCESSED_DIR, source)
         shutil.move(path, dest)
-        print(f"[watcher] Moved {source} → transcripts/processed/", flush=True)
+        logger.info(f"[watcher] Moved {source} → transcripts/processed/")
 
 
 def main():
     logging.basicConfig(
         stream=sys.stdout,
         level=logging.INFO,
-        format="%(message)s",
+        format="%(asctime)s [%(levelname)s] %(message)s",
     )
     os.makedirs(PROCESSED_DIR, exist_ok=True)
     os.makedirs(REJECTED_DIR, exist_ok=True)
@@ -76,7 +78,7 @@ def main():
     observer = Observer()
     observer.schedule(handler, WATCH_DIR, recursive=False)
     observer.start()
-    print(f"[watcher] Watching {WATCH_DIR} for .txt and .md files. Ctrl+C to stop.", flush=True)
+    logger.info(f"[watcher] Watching {WATCH_DIR} for .txt and .md files. Ctrl+C to stop.")
     try:
         while True:
             time.sleep(1)

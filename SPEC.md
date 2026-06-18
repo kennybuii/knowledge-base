@@ -281,6 +281,10 @@ Log session summary to terminal. Pending facts await review in browser UI.
 4. If audit passes → call `agent.process(audit_result)`
 5. Move file to `transcripts/processed/`
 
+### Logging
+
+All of `watcher.py`, `agent.py`, and `audit_agent.py` log via `logging.getLogger(__name__)` rather than `print()`. The root format (`%(asctime)s [%(levelname)s] %(message)s`) is set once via `logging.basicConfig` in `watcher.py`'s `main()` (the persistent launchd entry point) and `cli.py`'s `main()` (the manual entry point), since `agent.py`'s `_reconcile_and_write` is shared by both. launchd pipes raw stdout/stderr to `logs/watcher.log` / `logs/watcher.error.log` with no added formatting — the timestamp comes entirely from the logging format string, not from launchd.
+
 ---
 
 ## Browser UI (`static/index.html`)

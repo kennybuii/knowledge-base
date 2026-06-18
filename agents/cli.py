@@ -1,9 +1,15 @@
+import logging
+
 from dotenv import find_dotenv, load_dotenv
 
 load_dotenv(find_dotenv())
 
 
 def main():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+    )
     print("Paste transcript text below.")
     print("Enter two consecutive blank lines when done. Ctrl+C to quit.\n")
 

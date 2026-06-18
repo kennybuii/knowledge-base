@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 
@@ -7,6 +8,8 @@ from anthropic import Anthropic
 from dotenv import find_dotenv, load_dotenv
 
 load_dotenv(find_dotenv())
+
+logger = logging.getLogger(__name__)
 
 KB_API_URL = os.getenv("KB_API_URL", "http://127.0.0.1:8000")
 KB_API_KEY = os.environ["API_KEY"]
@@ -118,7 +121,7 @@ def _reconcile_and_write(facts: list[dict], prefetched_similar: dict, source: st
         counts[cls] = counts.get(cls, 0) + 1
 
         if cls == "confirming":
-            print(f"  [confirming] {fact['content'][:70]}")
+            logger.info(f"  [confirming] {fact['content'][:70]}")
             continue
 
         httpx.post(
@@ -135,7 +138,7 @@ def _reconcile_and_write(facts: list[dict], prefetched_similar: dict, source: st
         ).raise_for_status()
 
         projects_touched.add(fact["project"])
-        print(f"  [{cls}] {fact['content'][:70]}")
+        logger.info(f"  [{cls}] {fact['content'][:70]}")
 
         for conflict_id in result.get("conflicting_ids", []):
             httpx.patch(
@@ -145,7 +148,7 @@ def _reconcile_and_write(facts: list[dict], prefetched_similar: dict, source: st
                 timeout=_TIMEOUT,
             ).raise_for_status()
 
-    print("[agent] Generating summaries...")
+    logger.info("[agent] Generating summaries...")
     for project in projects_touched:
         active_facts = httpx.get(
             f"{KB_API_URL}/facts",
@@ -165,11 +168,11 @@ def _reconcile_and_write(facts: list[dict], prefetched_similar: dict, source: st
             timeout=_TIMEOUT,
         ).raise_for_status()
 
-    print(
-        f"\n[agent] Done. new={counts.get('new',0)} confirming={counts.get('confirming',0)}"
+    logger.info(
+        f"[agent] Done. new={counts.get('new',0)} confirming={counts.get('confirming',0)}"
         f" contradicting={counts.get('contradicting',0)} disputed={counts.get('disputed',0)}"
     )
-    print(
+    logger.info(
         f"[agent] {counts.get('new',0) + counts.get('contradicting',0) + counts.get('disputed',0)}"
         f" fact(s) pending review."
     )
@@ -179,9 +182,9 @@ def _reconcile_and_write(facts: list[dict], prefetched_similar: dict, source: st
 def process_audit_result(audit_result) -> dict:
     """Entry point when called from watcher with a completed AuditResult."""
     source = audit_result.source
-    print(f"\n[agent] Processing: {source}")
-    print(f"[agent] {len(audit_result.candidate_facts)} candidate facts from auditor")
-    print("[agent] Reconciling...")
+    logger.info(f"[agent] Processing: {source}")
+    logger.info(f"[agent] {len(audit_result.candidate_facts)} candidate facts from auditor")
+    logger.info("[agent] Reconciling...")
     return _reconcile_and_write(
         audit_result.candidate_facts,
         audit_result.contradictions,
@@ -191,9 +194,9 @@ def process_audit_result(audit_result) -> dict:
 
 def process_transcript(transcript: str, source: str) -> dict:
     """Entry point for CLI / direct use — extracts facts then reconciles."""
-    print(f"\n[agent] Processing: {source}")
-    print("[agent] Extracting facts...")
+    logger.info(f"[agent] Processing: {source}")
+    logger.info("[agent] Extracting facts...")
     facts = _extract_facts(transcript, source)
-    print(f"[agent] {len(facts)} facts extracted")
-    print("[agent] Reconciling...")
+    logger.info(f"[agent] {len(facts)} facts extracted")
+    logger.info("[agent] Reconciling...")
     return _reconcile_and_write(facts, {}, source)
