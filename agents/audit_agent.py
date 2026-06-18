@@ -25,6 +25,17 @@ _TIMEOUT = 60
 _QUALITY_THRESHOLD = 0.3
 CORRECTIONS_PATH = Path(__file__).parent.parent / "corrections.json"
 
+# Patterns checked in order; more specific formats (keys, SSNs) before looser
+# ones (phone numbers) so a single span can't be partially matched by both.
+_PII_PATTERNS = {
+    "AWS_ACCESS_KEY": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    "API_KEY": re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9]{20,}\b"),
+    "SSN": re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
+    "CREDIT_CARD": re.compile(r"\b(?:\d{4}[ -]?){3}\d{4}\b|\b3[47]\d{2}[ -]?\d{6}[ -]?\d{5}\b"),
+    "PHONE": re.compile(r"\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b"),
+    "EMAIL": re.compile(r"\b[\w.+-]+@[\w-]+\.[A-Za-z]{2,}\b"),
+}
+
 
 @dataclasses.dataclass
 class AuditResult:
@@ -35,6 +46,7 @@ class AuditResult:
     analysis: dict = dataclasses.field(default_factory=dict)
     candidate_facts: list = dataclasses.field(default_factory=list)
     contradictions: dict = dataclasses.field(default_factory=dict)
+    redactions: dict = dataclasses.field(default_factory=dict)
 
 
 def _load_corrections() -> dict:
@@ -45,9 +57,21 @@ def _load_corrections() -> dict:
 
 
 def _apply_corrections(text: str, corrections: dict) -> str:
-    for wrong, right in corrections.items():
-        text = re.sub(re.escape(wrong), right, text, flags=re.IGNORECASE)
+    # Longest-term-first so a correction can't be partially shadowed by a
+    # shorter one that happens to be a substring of it.
+    for wrong, right in sorted(corrections.items(), key=lambda kv: len(kv[0]), reverse=True):
+        text = re.sub(rf"\b{re.escape(wrong)}\b", right, text, flags=re.IGNORECASE)
     return text
+
+
+def _redact_pii(text: str) -> tuple[str, dict[str, int]]:
+    """Strip likely PII/secrets before the transcript is sent to the LLM or persisted."""
+    counts: dict[str, int] = {}
+    for label, pattern in _PII_PATTERNS.items():
+        text, n = pattern.subn(f"[REDACTED:{label}]", text)
+        if n:
+            counts[label] = n
+    return text, counts
 
 
 def _extract_json(text: str):
@@ -188,7 +212,11 @@ def process(transcript: str, source: str) -> AuditResult:
     # Step 1: Normalize
     corrections = _load_corrections()
     cleaned = _apply_corrections(transcript, corrections)
-    logger.info(f"[audit] Applied {len(corrections)} corrections")
+    logger.info(f"[audit] Loaded {len(corrections)} correction rules")
+
+    cleaned, redactions = _redact_pii(cleaned)
+    if redactions:
+        logger.warning(f"[audit] Redacted PII/secrets before further processing: {redactions}")
 
     # Step 2: Quality gate
     try:
@@ -198,11 +226,13 @@ def process(transcript: str, source: str) -> AuditResult:
         logger.info(f"[audit] Quality score: {score:.2f} — {reason}")
     except Exception as e:
         logger.error(f"[audit] Quality gate error: {e}")
-        return AuditResult(passed=False, source=source, reason=f"Quality gate error: {e}")
+        return AuditResult(passed=False, source=source, reason=f"Quality gate error: {e}", redactions=redactions)
 
     if score < _QUALITY_THRESHOLD:
         logger.info(f"[audit] FAILED quality gate (score={score:.2f}): {reason}")
-        return AuditResult(passed=False, source=source, reason=f"Quality too low ({score:.2f}): {reason}")
+        return AuditResult(
+            passed=False, source=source, reason=f"Quality too low ({score:.2f}): {reason}", redactions=redactions
+        )
 
     # Step 3: Structured analysis
     try:
@@ -215,7 +245,7 @@ def process(transcript: str, source: str) -> AuditResult:
         _save_analysis(analysis, source, score)
     except Exception as e:
         logger.error(f"[audit] Structured analysis error: {e}")
-        return AuditResult(passed=False, source=source, reason=f"Analysis error: {e}")
+        return AuditResult(passed=False, source=source, reason=f"Analysis error: {e}", redactions=redactions)
 
     # Step 4: Candidate fact extraction
     try:
@@ -223,7 +253,7 @@ def process(transcript: str, source: str) -> AuditResult:
         logger.info(f"[audit] Candidate facts extracted: {len(candidate_facts)}")
     except Exception as e:
         logger.error(f"[audit] Fact extraction error: {e}")
-        return AuditResult(passed=False, source=source, reason=f"Extraction error: {e}")
+        return AuditResult(passed=False, source=source, reason=f"Extraction error: {e}", redactions=redactions)
 
     # Step 5: Contradiction pre-check
     try:
@@ -240,4 +270,5 @@ def process(transcript: str, source: str) -> AuditResult:
         analysis=analysis,
         candidate_facts=candidate_facts,
         contradictions=contradictions,
+        redactions=redactions,
     )

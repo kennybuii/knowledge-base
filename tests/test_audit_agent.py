@@ -3,7 +3,8 @@ TC-AUDIT: Unit tests for audit_agent helper functions.
 No actual Claude API calls are made — Anthropic client is mocked throughout.
 
 Spec requirements tested:
-  - Correction dictionary: case-insensitive apply, loaded on every run
+  - Correction dictionary: case-insensitive apply, loaded on every run, word-boundary safe
+  - PII/secret redaction: applied before any LLM call, before quality gate
   - Quality gate: rejects transcripts scoring < 0.3
   - AuditResult structure
 """
@@ -16,7 +17,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from agents.audit_agent import AuditResult, _apply_corrections, _extract_json
+from agents.audit_agent import AuditResult, _apply_corrections, _extract_json, _redact_pii
 
 
 # ── _apply_corrections ────────────────────────────────────────────────────────
@@ -59,6 +60,73 @@ class TestApplyCorrections:
         # behavior follows the corrected word boundaries in the original spec
         result = _apply_corrections("rtec module", {"rtec": "RTC"})
         assert "RTC" in result
+
+    def test_correction_not_applied_inside_larger_word(self):
+        # "iron" must not match the "iron" inside "ironman" — word-boundary required
+        result = _apply_corrections("the ironman suit", {"iron": "Iron Co"})
+        assert result == "the ironman suit"
+
+    def test_correction_still_applied_as_standalone_word(self):
+        result = _apply_corrections("the iron beam", {"iron": "Iron Co"})
+        assert result == "the Iron Co beam"
+
+    def test_longer_multiword_correction_takes_priority(self):
+        # If the shorter single-word rule ran first, it would consume "edw"
+        # before the more specific multi-word rule ever gets a chance to match.
+        corrections = {"edw": "EDI", "edw report": "EDI Quarterly Report"}
+        result = _apply_corrections("send the edw report today", corrections)
+        assert result == "send the EDI Quarterly Report today"
+
+
+# ── _redact_pii ────────────────────────────────────────────────────────────────
+
+class TestRedactPii:
+    def test_redacts_ssn(self):
+        text, counts = _redact_pii("his SSN is 123-45-6789 on file")
+        assert "123-45-6789" not in text
+        assert "[REDACTED:SSN]" in text
+        assert counts == {"SSN": 1}
+
+    def test_redacts_credit_card(self):
+        text, counts = _redact_pii("card number 4111 1111 1111 1111 was charged")
+        assert "4111 1111 1111 1111" not in text
+        assert "[REDACTED:CREDIT_CARD]" in text
+        assert counts == {"CREDIT_CARD": 1}
+
+    def test_redacts_email(self):
+        text, counts = _redact_pii("reach me at jane.doe@example.com tomorrow")
+        assert "jane.doe@example.com" not in text
+        assert "[REDACTED:EMAIL]" in text
+        assert counts == {"EMAIL": 1}
+
+    def test_redacts_phone_number(self):
+        text, counts = _redact_pii("call me at 415-555-0182 after lunch")
+        assert "415-555-0182" not in text
+        assert "[REDACTED:PHONE]" in text
+        assert counts == {"PHONE": 1}
+
+    def test_redacts_aws_access_key(self):
+        text, counts = _redact_pii("key is AKIAABCDEFGHIJKLMNOP in the env file")
+        assert "AKIAABCDEFGHIJKLMNOP" not in text
+        assert "[REDACTED:AWS_ACCESS_KEY]" in text
+        assert counts == {"AWS_ACCESS_KEY": 1}
+
+    def test_redacts_api_key(self):
+        text, counts = _redact_pii("token sk-abcdefghijklmnopqrstuvwxyz123456 expires soon")
+        assert "sk-abcdefghijklmnopqrstuvwxyz123456" not in text
+        assert "[REDACTED:API_KEY]" in text
+        assert counts == {"API_KEY": 1}
+
+    def test_redacts_multiple_types_in_one_pass(self):
+        text, counts = _redact_pii("email jane@example.com or call 415-555-0182")
+        assert counts == {"PHONE": 1, "EMAIL": 1}
+        assert "jane@example.com" not in text
+        assert "415-555-0182" not in text
+
+    def test_no_pii_returns_text_unchanged_and_empty_counts(self):
+        text, counts = _redact_pii("we discussed the rivian integration timeline")
+        assert text == "we discussed the rivian integration timeline"
+        assert counts == {}
 
 
 # ── _extract_json ─────────────────────────────────────────────────────────────
@@ -106,6 +174,7 @@ class TestAuditResult:
         assert result.contradictions == {}
         assert result.analysis == {}
         assert result.cleaned_transcript == ""
+        assert result.redactions == {}
 
     def test_passed_result_carries_all_fields(self):
         facts = [{"content": "a fact", "project": "p", "type": "operational", "source": "s"}]
@@ -181,6 +250,30 @@ class TestQualityGate:
             result = process("some reasonable content here", "test.txt")
 
         assert "Quality too low" not in result.reason
+
+
+# ── PII redaction wired into process() ────────────────────────────────────────
+
+class TestProcessRedactsPiiBeforeLlmCalls:
+    def _make_claude_response(self, text: str):
+        mock = MagicMock()
+        mock.content = [MagicMock(text=text)]
+        return mock
+
+    def test_pii_never_reaches_the_quality_gate_prompt(self):
+        mock_client = MagicMock()
+        mock_client.messages.create.return_value = self._make_claude_response(
+            '{"score": 0.1, "reason": "mostly incoherent"}'
+        )
+        transcript = "call me at 415-555-0182 or my SSN is 123-45-6789"
+        with patch("agents.audit_agent.client", mock_client):
+            from agents.audit_agent import process
+            result = process(transcript, "test.txt")
+
+        sent_prompt = mock_client.messages.create.call_args.kwargs["messages"][0]["content"]
+        assert "415-555-0182" not in sent_prompt
+        assert "123-45-6789" not in sent_prompt
+        assert result.redactions == {"PHONE": 1, "SSN": 1}
 
 
 # ── Correction dictionary loading ─────────────────────────────────────────────

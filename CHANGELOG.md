@@ -6,6 +6,15 @@ Versioning: [Semantic Versioning](https://semver.org)
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- `agents/audit_agent.py` `_apply_corrections`: matched without word boundaries, so a correction term could corrupt substrings inside unrelated words (e.g. "iron" inside "ironman"). Now requires whole-word matches and applies longest terms first so multi-word corrections aren't shadowed by shorter ones.
+
+### Added
+- `agents/audit_agent.py` `_redact_pii`: redacts SSNs, credit card numbers, phone numbers, emails, AWS access keys, and generic API keys from transcripts before any Claude API call or persistence. Runs as part of Step 1 (Normalization), right after corrections. Redaction counts are carried on the new `AuditResult.redactions` field.
+- `tests/test_audit_agent.py`: 12 new tests covering word-boundary-safe corrections, longest-term-first priority, `_redact_pii` per PII type, and an end-to-end check that PII never reaches the LLM prompt via `process()`.
+
 ## [0.3.1] - 2026-06-18
 
 ### Added

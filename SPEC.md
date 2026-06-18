@@ -220,7 +220,9 @@ knowledge-base/
 **Output:** `AuditResult` object or rejection
 
 ### Step 1 — Normalization
-Load `corrections.json`. Apply all corrections (case-insensitive) to raw transcript text before any further processing.
+Load `corrections.json`. Apply all corrections (case-insensitive, whole-word match, longest term first) to raw transcript text before any further processing.
+
+Then redact likely PII/secrets (SSN, credit card, phone, email, AWS access key, generic API key) from the corrected text before it is sent to Claude or persisted anywhere. Redacted spans are replaced with `[REDACTED:<TYPE>]`. Redaction counts by type are carried on `AuditResult.redactions` regardless of pass/fail outcome.
 
 ### Step 2 — Quality gate
 Call Claude to assess transcript quality. If quality score < 0.3, move transcript to `transcripts/rejected/`, log reason, return early. No facts written.
@@ -246,9 +248,9 @@ Call Claude to extract atomic facts from cleaned transcript. Enforces:
 For each candidate fact, call `GET /facts/search` to find similar active facts. Flag contradictions before anything is written. Pass contradiction context to agent.py.
 
 ### Return
-`AuditResult(passed=True, cleaned_transcript, analysis, candidate_facts, contradictions)`
+`AuditResult(passed=True, cleaned_transcript, analysis, candidate_facts, contradictions, redactions)`
 or
-`AuditResult(passed=False, reason)`
+`AuditResult(passed=False, reason, redactions)`
 
 ---
 
@@ -362,13 +364,14 @@ Tailscale creates a private WireGuard mesh between the Mac Mini and laptop. The 
 | Bulk approve + delete endpoints | ✅ Complete | 0.2.0 | POST /facts/pending/approve, DELETE /facts/{id}, DELETE /projects/{name}/facts |
 | launchd persistent services | ✅ Complete | 0.2.1 | com.kb.api + com.kb.watcher, kb-start/stop/status aliases |
 | Audit agent (audit_agent.py) | ✅ Complete | 0.3.0 | Quality gate, normalization, structured analysis, candidate facts, contradiction pre-check |
-| Correction dictionary (corrections.json) | ✅ Complete | 0.3.0 | Case-insensitive apply, loaded on every audit run |
+| Correction dictionary (corrections.json) | ✅ Complete | Unreleased | Case-insensitive, whole-word match, longest-term-first; loaded on every audit run |
+| PII/secret redaction (audit_agent.py) | ✅ Complete | Unreleased | Redacts SSN, credit card, phone, email, AWS key, generic API key before any LLM call or persistence; counts on AuditResult.redactions |
 | Call analyses table + endpoints | ✅ Complete | 0.3.0 | POST/GET /analyses, GET /analyses/{id} |
 | Watcher updated to call audit first | ✅ Complete | 0.3.0 | Rejected files → transcripts/rejected/ |
 | Agent updated to receive AuditResult | ✅ Complete | 0.3.0 | process_audit_result(); process_transcript() kept for CLI |
 | Browser UI | ⬜ Not started | 0.4.0 | |
 | Tailscale setup | ⬜ Not started | 0.5.0 | |
-| Test suite (pytest) | ✅ Complete | Unreleased | 123 tests across 9 files; covers auth, facts, projects, analyses, status lifecycle, data integrity, agent, audit_agent, watcher |
+| Test suite (pytest) | ✅ Complete | Unreleased | 135 tests across 9 files; covers auth, facts, projects, analyses, status lifecycle, data integrity, agent, audit_agent (incl. word-boundary corrections + PII redaction), watcher |
 
 ---
 
